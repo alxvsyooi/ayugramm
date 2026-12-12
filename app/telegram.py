@@ -1,0 +1,169 @@
+import asyncio
+import logging
+import time
+from collections import deque
+
+from telethon import TelegramClient, events
+from telethon.errors import (
+    PasswordHashInvalidError,
+    PhoneCodeExpiredError,
+    PhoneCodeInvalidError,
+    SessionPasswordNeededError,
+)
+from telethon.tl.types import User
+
+from . import config
+from .push import PushService
+
+log = logging.getLogger("telegram")
+
+
+def describe_media(message) -> str:
+    if message.photo:
+        return "📷 Фото"
+    if message.voice:
+        return "🎤 Голосовое"
+    if message.video_note:
+        return "⏺ Кружок"
+    if message.video:
+        return "🎬 Видео"
+    if message.sticker:
+        return "Стикер"
+    if message.gif:
+        return "GIF"
+    if message.document:
+        return "📎 Файл"
+    if message.geo:
+        return "📍 Геопозиция"
+    if message.contact:
+        return "👤 Контакт"
+    if message.poll:
+        return "📊 Опрос"
+    return "Сообщение"
+
+
+def display_name(user) -> str:
+    if user is None:
+        return "Неизвестный"
+    name = " ".join(part for part in (getattr(user, "first_name", None), getattr(user, "last_name", None)) if part)
+    return name or getattr(user, "username", None) or str(user.id)
+
+
+class TelegramWatcher:
+    """Receives private messages and forwards them as web push.
+
+    Only reads incoming updates: it never marks messages as read and never
+    sends an online status, so the account stays invisible as before.
+    """
+
+    def __init__(self, push: PushService) -> None:
+        self.push = push
+        self.client = TelegramClient(str(config.SESSION_PATH), config.API_ID, config.API_HASH)
+        self.recent: deque[dict] = deque(maxlen=config.RECENT_LIMIT)
+        self.me_name: str | None = None
+        self.connected = False
+        self._phone: str | None = None
+        self._phone_code_hash: str | None = None
+        self.client.add_event_handler(self._on_message, events.NewMessage(incoming=True))
+
+    async def start(self) -> None:
+        while True:
+            try:
+                await self.client.connect()
+                if await self.client.is_user_authorized():
+                    await self._on_authorized()
+                self.connected = True
+                return
+            except (OSError, ConnectionError):
+                log.exception("cannot reach Telegram, retrying in 30 s")
+                await asyncio.sleep(30)
+
+    async def stop(self) -> None:
+        await self.client.disconnect()
+
+    async def _on_authorized(self) -> None:
+        me = await self.client.get_me()
+        self.me_name = display_name(me)
+        # Fetch dialogs once so Telethon knows the peers it gets updates for.
+        await self.client.get_dialogs(limit=50)
+        log.info("authorized as %s", self.me_name)
+
+    @property
+    def state(self) -> str:
+        if not self.connected:
+            return "connecting"
+        if self.me_name:
+            return "ready"
+        if self._phone_code_hash:
+            return "code_sent"
+        return "need_login"
+
+    async def send_code(self, phone: str) -> None:
+        sent = await self.client.send_code_request(phone)
+        self._phone = phone
+        self._phone_code_hash = sent.phone_code_hash
+
+    async def sign_in_code(self, code: str) -> str:
+        """Returns "ready", "need_password" or raises ValueError with a message."""
+        if not self._phone or not self._phone_code_hash:
+            raise ValueError("Сначала отправь номер телефона")
+        try:
+            await self.client.sign_in(self._phone, code, phone_code_hash=self._phone_code_hash)
+        except SessionPasswordNeededError:
+            return "need_password"
+        except PhoneCodeInvalidError:
+            raise ValueError("Неверный код")
+        except PhoneCodeExpiredError:
+            self._phone_code_hash = None
+            raise ValueError("Код истёк, отправь номер ещё раз")
+        await self._finish_login()
+        return "ready"
+
+    async def sign_in_password(self, password: str) -> None:
+        try:
+            await self.client.sign_in(password=password)
+        except PasswordHashInvalidError:
+            raise ValueError("Неверный пароль 2FA")
+        await self._finish_login()
+
+    async def _finish_login(self) -> None:
+        self._phone = None
+        self._phone_code_hash = None
+        await self._on_authorized()
+
+    async def logout(self) -> None:
+        await self.client.log_out()
+        self.me_name = None
+        self.recent.clear()
+        # log_out() closes the connection; reconnect so a new login is possible.
+        await self.client.connect()
+
+    async def _on_message(self, event) -> None:
+        if not event.is_private:
+            return
+        message = event.message
+        sender = await event.get_sender()
+        if isinstance(sender, User) and sender.is_self:
+            return
+
+        name = display_name(sender)
+        text = message.message or ""
+        body = text if text else describe_media(message)
+        if text and message.media:
+            body = f"{describe_media(message)}: {text}"
+
+        item = {
+            "chat_id": event.chat_id,
+            "name": name,
+            "text": body,
+            "date": int(message.date.timestamp()) if message.date else int(time.time()),
+        }
+        self.recent.appendleft(item)
+
+        await self.push.send(
+            {
+                "title": name,
+                "body": body[:300],
+                "tag": f"chat-{event.chat_id}",
+            }
+        )

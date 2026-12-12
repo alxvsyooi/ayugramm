@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>TG Уведомления</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/static/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#17212b">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main>
+    <h1>TG Уведомления</h1>
+
+    <section class="card hidden" id="tg-login">
+      <h2>Вход в Telegram</h2>
+      <p class="muted">Сервер подключится к аккаунту как отдельное устройство и будет только получать личные сообщения: не читает их и не показывает тебя в сети.</p>
+      <form id="phone-form">
+        <input type="tel" id="phone" placeholder="Номер, например +77001234567" autocomplete="tel" required>
+        <button type="submit">Получить код</button>
+      </form>
+      <form id="code-form" class="hidden">
+        <input type="text" id="code" placeholder="Код из Telegram" inputmode="numeric" autocomplete="one-time-code" required>
+        <button type="submit">Подтвердить</button>
+      </form>
+      <form id="password-form" class="hidden">
+        <input type="password" id="tg-password" placeholder="Пароль двухфакторной защиты" required>
+        <button type="submit">Войти</button>
+      </form>
+      <div class="error" id="tg-error"></div>
+    </section>
+
+    <section class="card hidden" id="tg-ready">
+      <h2>Telegram подключён</h2>
+      <p class="muted" id="me"></p>
+      <button class="danger" id="logout">Отключить аккаунт</button>
+    </section>
+
+    <section class="card" id="push">
+      <h2>Уведомления</h2>
+      <p class="muted" id="push-status"></p>
+      <button id="enable-push">Включить уведомления</button>
+      <button class="secondary" id="test-push">Отправить проверку</button>
+      <div class="error" id="push-error"></div>
+    </section>
+
+    <section class="card hidden" id="messages-card">
+      <h2>Последние сообщения</h2>
+      <div id="messages"></div>
+    </section>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>
