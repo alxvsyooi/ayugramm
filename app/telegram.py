@@ -49,6 +49,11 @@ def display_name(user) -> str:
     return name or getattr(user, "username", None) or str(user.id)
 
 
+# Tapping a notification just launches the client that owns the tg:// scheme
+# (AyuGram, once the official Telegram app is removed).
+OPEN_APP_URL = "tg://"
+
+
 class TelegramWatcher:
     """Receives private messages and forwards them as web push.
 
@@ -165,5 +170,6 @@ class TelegramWatcher:
                 "title": name,
                 "body": body[:300],
                 "tag": f"chat-{event.chat_id}",
+                "url": OPEN_APP_URL,
             }
         )

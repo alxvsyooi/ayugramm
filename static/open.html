@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Открываю AyuGram</title>
+  <meta name="theme-color" content="#17212b">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main>
+    <h1>Открываю AyuGram…</h1>
+    <section class="card">
+      <p class="muted">Если AyuGram не открылся сам, нажми кнопку.</p>
+      <button id="open">Открыть в AyuGram</button>
+      <button class="secondary" onclick="location.href='/'">Назад к сообщениям</button>
+    </section>
+  </main>
+  <script>
+    const url = decodeURIComponent(location.hash.slice(1));
+    const button = document.getElementById("open");
+    if (url.startsWith("tg://")) {
+      button.addEventListener("click", () => { location.href = url; });
+      location.href = url;
+    } else {
+      location.replace("/");
+    }
+  </script>
+</body>
+</html>

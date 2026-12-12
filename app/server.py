@@ -142,6 +142,10 @@ async def health(request: web.Request) -> web.Response:
     return web.json_response({"ok": True})
 
 
+async def open_chat(request: web.Request) -> web.Response:
+    return web.FileResponse(STATIC_DIR / "open.html", headers={"Cache-Control": "no-cache"})
+
+
 async def static_root_file(request: web.Request) -> web.Response:
     # The service worker must be served from the root to control the whole app.
     name = request.match_info["name"]
@@ -166,6 +170,7 @@ def create_app() -> web.Application:
     app["watcher"] = TelegramWatcher(push)
     app.router.add_get("/", index)
     app.router.add_get("/health", health)
+    app.router.add_get("/open", open_chat)
     app.router.add_get("/{name:(sw\\.js|manifest\\.webmanifest)}", static_root_file)
     app.router.add_post("/api/login", login)
     app.router.add_get("/api/status", status)
