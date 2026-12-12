@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import time
+from datetime import datetime, timezone
 from collections import deque
 
 from telethon import TelegramClient, events
@@ -10,7 +11,13 @@ from telethon.errors import (
     PhoneCodeInvalidError,
     SessionPasswordNeededError,
 )
-from telethon.tl.types import User
+from telethon.tl.functions.account import GetNotifySettingsRequest
+from telethon.tl.types import (
+    InputNotifyPeer,
+    InputNotifyUsers,
+    UpdateNotifySettings,
+    User,
+)
 
 from . import config
 from .push import PushService
@@ -84,7 +91,32 @@ class TelegramWatcher:
         self.connected = False
         self._phone: str | None = None
         self._phone_code_hash: str | None = None
+        # peer id -> (checked at, muted); cleared when notify settings change.
+        self._mute_cache: dict[int, tuple[float, bool]] = {}
         self.client.add_event_handler(self._on_message, events.NewMessage(incoming=True))
+        self.client.add_event_handler(self._on_raw_update, events.Raw(UpdateNotifySettings))
+
+    async def _on_raw_update(self, update) -> None:
+        self._mute_cache.clear()
+
+    async def _is_muted(self, event) -> bool:
+        """Whether the chat is muted in Telegram (its own or the default setting)."""
+        cached = self._mute_cache.get(event.chat_id)
+        if cached and time.monotonic() - cached[0] < 300:
+            return cached[1]
+        muted = False
+        try:
+            peer = await event.get_input_chat()
+            settings = await self.client(GetNotifySettingsRequest(InputNotifyPeer(peer)))
+            mute_until = settings.mute_until
+            if mute_until is None:
+                defaults = await self.client(GetNotifySettingsRequest(InputNotifyUsers()))
+                mute_until = defaults.mute_until
+            muted = mute_until is not None and mute_until > datetime.now(timezone.utc)
+        except Exception:
+            log.exception("Could not read notify settings for %s", event.chat_id)
+        self._mute_cache[event.chat_id] = (time.monotonic(), muted)
+        return muted
 
     async def start(self) -> None:
         while True:
@@ -163,7 +195,7 @@ class TelegramWatcher:
             return
         message = event.message
         sender = await event.get_sender()
-        if isinstance(sender, User) and sender.is_self:
+        if isinstance(sender, User) and (sender.is_self or sender.bot):
             return
 
         name = display_name(sender)
@@ -179,6 +211,9 @@ class TelegramWatcher:
             "date": int(message.date.timestamp()) if message.date else int(time.time()),
         }
         self.recent.appendleft(item)
+
+        if await self._is_muted(event):
+            return
 
         await self.push.send(
             {
