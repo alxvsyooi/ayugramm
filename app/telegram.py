@@ -12,11 +12,14 @@ from telethon.errors import (
     SessionPasswordNeededError,
 )
 from telethon.tl.functions.account import GetNotifySettingsRequest
+from telethon.tl.functions.users import GetUsersRequest
 from telethon.tl.types import (
     InputNotifyPeer,
     InputNotifyUsers,
+    InputUserSelf,
     UpdateNotifySettings,
     User,
+    UserStatusOnline,
 )
 
 from . import config
@@ -98,6 +101,18 @@ class TelegramWatcher:
 
     async def _on_raw_update(self, update) -> None:
         self._mute_cache.clear()
+
+    async def _am_online(self) -> bool:
+        """Whether my account is online right now, i.e. AyuGram is open."""
+        try:
+            users = await self.client(GetUsersRequest([InputUserSelf()]))
+            status = users[0].status if users else None
+        except Exception:
+            log.exception("Could not read my own status")
+            return False
+        online = isinstance(status, UserStatusOnline) and status.expires > datetime.now(timezone.utc)
+        log.info("own status %s -> online=%s", type(status).__name__, online)
+        return online
 
     async def _is_muted(self, event) -> bool:
         """Whether the chat is muted in Telegram (its own or the default setting)."""
@@ -213,6 +228,9 @@ class TelegramWatcher:
         self.recent.appendleft(item)
 
         if await self._is_muted(event):
+            return
+        # AyuGram shows the message itself while it's open.
+        if await self._am_online():
             return
 
         await self.push.send(
