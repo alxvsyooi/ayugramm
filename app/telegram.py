@@ -49,9 +49,24 @@ def display_name(user) -> str:
     return name or getattr(user, "username", None) or str(user.id)
 
 
-# Tapping a notification just launches the client that owns the tg:// scheme
-# (AyuGram, once the official Telegram app is removed).
-OPEN_APP_URL = "tg://"
+def chat_url(user) -> str:
+    """tg:// link that AyuGram (Telegram 12.9.2) opens for this sender.
+
+    resolve?domain / resolve?phone open the chat itself; without a username
+    or visible phone, user?id opens the profile ("Message" is one tap away).
+    """
+    username = getattr(user, "username", None)
+    if not username:
+        for u in getattr(user, "usernames", None) or []:
+            if getattr(u, "active", False):
+                username = u.username
+                break
+    if username:
+        return f"tg://resolve?domain={username}"
+    phone = getattr(user, "phone", None)
+    if phone:
+        return f"tg://resolve?phone={phone}"
+    return f"tg://user?id={user.id}"
 
 
 class TelegramWatcher:
@@ -170,6 +185,6 @@ class TelegramWatcher:
                 "title": name,
                 "body": body[:300],
                 "tag": f"chat-{event.chat_id}",
-                "url": OPEN_APP_URL,
+                "url": chat_url(sender) if isinstance(sender, User) else "tg://",
             }
         )
